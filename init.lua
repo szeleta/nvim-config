@@ -41,6 +41,7 @@ require("toggleterm").setup{
   persist_size = true,
   direction = 'float',
   close_on_exit = true,
+  shell = "tmux new-session -A -s neovim",
 }
 
 vim.cmd([[
