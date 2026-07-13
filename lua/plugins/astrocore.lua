@@ -35,6 +35,57 @@ return {
         [".*/etc/foo/.*"] = "fooscript",
       },
     },
+    -- Configure autocommands (see `:h astrocore` -> autocmds)
+    autocmds = {
+      -- 別バッファ（Claude Codeのターミナル等）へ移った時点で編集を自動保存する。
+      -- Claude等の外部プロセスも同じファイルを書き換えるため、
+      -- バッファが同期しているディスクmtimeを記録し、ズレていたら上書きしない
+      autosave_on_leave = {
+        {
+          event = { "BufReadPost", "BufWritePost", "FileChangedShellPost" },
+          desc = "Track the disk mtime this buffer is synced with",
+          callback = function(args)
+            vim.b[args.buf].autosave_sync = vim.fn.getftime(vim.api.nvim_buf_get_name(args.buf))
+          end,
+        },
+        {
+          event = { "FocusGained", "BufEnter" },
+          desc = "Pick up external file changes (autoread via checktime)",
+          command = "silent! checktime",
+        },
+        {
+          event = { "BufLeave", "FocusLost" },
+          desc = "Auto-save modified files when leaving a buffer or losing focus",
+          callback = function()
+            for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+              local name = vim.api.nvim_buf_get_name(buf)
+              if
+                vim.api.nvim_buf_is_loaded(buf)
+                and vim.bo[buf].modified
+                and vim.bo[buf].buftype == "" -- 通常のファイルバッファのみ（terminal/nofile等は除外）
+                and not vim.bo[buf].readonly
+                and vim.fn.filereadable(name) == 1 -- 既存ファイルのみ（新規作成はしない）
+              then
+                local synced = vim.b[buf].autosave_sync
+                if synced and vim.fn.getftime(name) ~= synced then
+                  -- バッファ読み込み後にディスク側が更新されている。上書きすると外部の変更が消えるため保存しない
+                  vim.notify(
+                    ("自動保存を中止: %s がディスク上で変更されています（:e! で読み直すか、手動 :w で上書き）"):format(
+                      vim.fn.fnamemodify(name, ":t")
+                    ),
+                    vim.log.levels.WARN
+                  )
+                else
+                  vim.api.nvim_buf_call(buf, function() vim.cmd "silent! noautocmd write" end)
+                  -- noautocmdでBufWritePostが走らないため、同期mtimeをここで更新する
+                  vim.b[buf].autosave_sync = vim.fn.getftime(name)
+                end
+              end
+            end
+          end,
+        },
+      },
+    },
     -- vim options can be configured here
     options = {
       opt = { -- vim.opt.<key>
